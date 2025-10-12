@@ -1,0 +1,9 @@
+type            = process
+command         = /usr/bin/connman-resolvd
+smooth-recovery = true
+logfile         = /var/log/dinit/connman-resolvd.log
+depends-on      = dbus, connmand
+depends-on      = udevd
+depends-on      = pre-network.target
+before          = network.target
+

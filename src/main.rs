@@ -17,32 +17,32 @@ use signal_hook::consts::SIGTERM;
 use syslog::Facility;
 
 use connman::{Service, ServiceUpdate, Services};
-use resolvconf::Resolvconf;
+use resolvd::Resolvd;
 
 mod connman;
-mod resolvconf;
+mod resolvd;
 mod utils;
 
 
 const PROG_NAME: &str = env!("CARGO_PKG_NAME");
 const PROG_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-struct AppArgs {
+struct Args {
     log_filter: String,
     cleanup_on_term: bool,
     syslog: bool,
 }
 
-struct ResolvconfState {
-    resolvconf: Resolvconf,
+struct ResolvdState {
+    resolver: Resolvd,
     services: HashMap<String, Service>,
 }
 
-impl ResolvconfState {
-    fn new() -> anyhow::Result<ResolvconfState> {
-        Ok(ResolvconfState {
+impl ResolvdState {
+    fn new() -> anyhow::Result<ResolvdState> {
+        Ok(ResolvdState {
             services: HashMap::new(),
-            resolvconf: Resolvconf::new()?,
+            resolver: Resolvd::new()?,
         })
     }
 
@@ -55,7 +55,7 @@ impl ResolvconfState {
             let iface = service.interface_or_id();
 
             info!("Adding DNS information for {} ({})", iface, service.id);
-            self.resolvconf.add(iface, &service.resolvconf())?;
+            self.resolver.add(iface, &service.resolve())?;
         }
         self.services.insert(service.id.clone(), service);
 
@@ -71,11 +71,11 @@ impl ResolvconfState {
                 match service.state.as_ref() {
                     "ready" | "online" => {
                         info!("Updating DNS information for {} ({})", iface, service.id);
-                        self.resolvconf.add(iface, &service.resolvconf())?;
+                        self.resolver.add(iface, &service.resolve())?;
                     }
                     "disconnect" => {
                         info!("Removing DNS information for {} ({})", iface, service.id);
-                        self.resolvconf.del(iface)?;
+                        self.resolver.del(iface)?;
                         self.services.remove(id);
                     }
                     "configuration" => (),  // ignore
@@ -93,7 +93,7 @@ impl ResolvconfState {
             let iface = service.interface_or_id();
 
             info!("Removing DNS information for {} ({})", iface, service.id);
-            self.resolvconf
+            self.resolver
                 .del(iface)
                 .unwrap_or_else(|e| warn!("{:#}", e));
         }
@@ -101,7 +101,7 @@ impl ResolvconfState {
 }
 
 impl Service {
-    fn resolvconf(&self) -> String {
+    fn resolve(&self) -> String {
         let mut buf = String::new();
         buf.push_str(&format!("# Generated for {}\n", self.id));
 
@@ -117,7 +117,7 @@ impl Service {
 
 
 fn main() {
-    let mut args = AppArgs {
+    let mut args = Args {
         log_filter: env::var("RUST_LOG").unwrap_or_else(|_| "INFO".into()),
         cleanup_on_term: true,
         syslog: false,
@@ -170,7 +170,7 @@ fn main() {
     };
 }
 
-fn run(args: &AppArgs) -> anyhow::Result<()> {
+fn run(args: &Args) -> anyhow::Result<()> {
     init_logger(args)?;
 
     info!("Starting {} {}", PROG_NAME, PROG_VERSION);
@@ -179,31 +179,31 @@ fn run(args: &AppArgs) -> anyhow::Result<()> {
         LocalConnection::new_system().context("Failed to connect to the system D-Bus")?;
 
     let services = Services::new(&connection, Duration::from_millis(5000));
-    let mut resolvconf = ResolvconfState::new()?;
+    let mut resolver = ResolvdState::new()?;
 
     services
         .get_active()?
         .into_iter()
-        .try_for_each(|service| resolvconf.insert(service))?;
+        .try_for_each(|service| resolver.insert(service))?;
 
-    let resolvconf = Rc::new(RefCell::new(resolvconf));
+    let resolver = Rc::new(RefCell::new(resolver));
 
     {
-        let resolvconf = Rc::clone(&resolvconf);
+        let resolver = Rc::clone(&resolver);
 
         services.on_update(move |id, update, services| {
             trace!("Received PropertyChanged: {:?}", update);
             match update {
                 ServiceUpdate::State(ref state) if state == "ready" || state == "online" => {
                     match services.get(id) {
-                        Ok(service) => resolvconf
+                        Ok(service) => resolver
                             .borrow_mut()
                             .insert(service)
                             .unwrap_or_else(|e| error!("{:#}", e)),
                         Err(e) => error!("{:#}", e),
                     }
                 }
-                _ => resolvconf
+                _ => resolver
                     .borrow_mut()
                     .update(id, update)
                     .unwrap_or_else(|e| error!("{:#}", e)),
@@ -219,7 +219,7 @@ fn run(args: &AppArgs) -> anyhow::Result<()> {
         if sigterm.load(Ordering::Relaxed) {
             if args.cleanup_on_term {
                 info!("Caught SIGTERM, cleaning up and exiting...");
-                resolvconf.borrow_mut().remove_all();
+                resolver.borrow_mut().remove_all();
             }
             return Ok(());
         }
@@ -227,7 +227,7 @@ fn run(args: &AppArgs) -> anyhow::Result<()> {
     }
 }
 
-fn init_logger(args: &AppArgs) -> anyhow::Result<()> {
+fn init_logger(args: &Args) -> anyhow::Result<()> {
     if args.syslog {
         let level: LevelFilter = args
             .log_filter

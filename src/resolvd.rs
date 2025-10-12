@@ -12,18 +12,18 @@ use crate::utils::which;
 
 /// Interface for calling `resolvconf(8)` command.
 #[derive(Clone)]
-pub struct Resolvconf {
+pub struct Resolvd {
     path: String,
 }
 
-impl Resolvconf {
-    pub fn new() -> Result<Resolvconf> {
-        let name_or_path = env::var("RESOLVCONF").unwrap_or_else(|_| "resolvconf".into());
+impl Resolvd {
+    pub fn new() -> Result<Resolvd> {
+        let name_or_path = env::var("RESOLVD").unwrap_or_else(|_| "resolvd".into());
 
         let path = which(&name_or_path)?;
         check_permissions(&path)?;
 
-        Ok(Resolvconf { path })
+        Ok(Resolvd { path })
     }
 
     /// Adds DNS information to the specified interface (in resolv.conf format).

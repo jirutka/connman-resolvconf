@@ -1,10 +1,10 @@
 [package]
-name = "connman-resolvconf"
+name = "connman-resolvd"
 version = "0.2.0"
-authors = ["Jakub Jirutka <jakub@jirutka.cz>"]
+authors = ["Jakub Jirutka <jakub@jirutka.cz>", "Yassine Labidi <yassine.labidi@gmail.com>"]
 edition = "2021"
 description = "ConnMan integration with resolvconf(8)"
-repository = "https://github.com/jirutka/connman-resolvconf"
+repository = "https://github.com/hazayan/connman-resolvd"
 license = "MIT"
 keywords = ["connman", "resolvconf", "openresolv"]
 
